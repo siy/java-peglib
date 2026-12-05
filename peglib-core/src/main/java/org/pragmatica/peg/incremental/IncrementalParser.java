@@ -61,6 +61,8 @@ public final class IncrementalParser {
     private final Parser parser;
     private final Set<String> checkpointRules;
     private final Map<String, Integer> ruleKindByName;
+    /** Capture state lives outside the tokens, so a grammar using captures is always re-parsed whole. */
+    private final boolean partialAllowed;
     private String input;
     private TokenArray tokens;
     private CstArray cst;
@@ -87,6 +89,7 @@ public final class IncrementalParser {
         this.parser = parser;
         this.checkpointRules = Set.copyOf(checkpointRules);
         this.ruleKindByName = parser.ruleKinds();
+        this.partialAllowed = !parser.grammar().usesNamedCaptures();
         this.input = initialInput;
         var initial = parser.parse(initialInput);
 
@@ -134,9 +137,9 @@ public final class IncrementalParser {
         var splicedTokens = UnicodeEscapes.translate(newInput).isPresent()
                             ? parser.lex(newInput)
                             : tokens.spliceLex(lexFn, offset, oldLen, newText);
-        // Locate the smallest enclosing checkpoint subtree.
-        var checkpointNode = cst.findCheckpointAncestor(offset, checkpointRules);
-        var partialOpt = tryPartialReparse(checkpointNode, splicedTokens, offset, oldLen, newText);
+        var partialOpt = partialAllowed
+                         ? reparseCheckpoint(splicedTokens, offset, oldLen)
+                         : Option.<ParseResult> none();
 
         if (partialOpt.isPresent()) {
             var partialResult = partialOpt.unwrap();
@@ -166,6 +169,49 @@ public final class IncrementalParser {
     }
 
     /**
+     * Re-parse the smallest checkpoint subtree enclosing the edit that can be re-parsed alone, trying each
+     * enclosing checkpoint in turn: an outer one began earlier, so less thrown-away work had looked into it.
+     */
+    private Option<ParseResult> reparseCheckpoint(TokenArray splicedTokens, int offset, int oldLen) {
+        var firstChanged = firstChangedToken(tokens, splicedTokens, offset);
+
+        for (var node = cst.findCheckpointAncestor(offset, checkpointRules); node != CstArray.NO_NODE; node = enclosingCheckpoint(node)) {
+            var result = tryPartialReparse(node, splicedTokens, offset, oldLen, firstChanged);
+
+            if (result.isPresent()) {
+                return result;
+            }
+        }
+
+        return Option.none();
+    }
+
+    private int enclosingCheckpoint(int node) {
+        var current = cst.parentAt(node);
+
+        while (current != CstArray.NO_NODE && !checkpointRules.contains(cst.kindNameAt(current))) {
+            current = cst.parentAt(current);
+        }
+
+        return current;
+    }
+
+    /**
+     * The first token that an edit at {@code offset} may have changed: every token before it ends at or
+     * before the edit and keeps its kind and span, so it is the same text at the same place.
+     */
+    private static int firstChangedToken(TokenArray before, TokenArray after, int offset) {
+        var limit = Math.min(before.count(), after.count());
+        var i = 0;
+
+        while (i < limit && before.endAt(i) <= offset && before.kindAt(i) == after.kindAt(i) && before.startAt(i) == after.startAt(i) && before.endAt(i) == after.endAt(i)) {
+            i++;
+        }
+
+        return i;
+    }
+
+    /**
      * Attempt a partial reparse at {@code checkpointNode}. Returns {@code Option.none()} when
      * the partial path is not applicable (no checkpoint, unknown rule kind, the edit
      * extends past the checkpoint span, or the partial parse failed to consume
@@ -175,7 +221,7 @@ public final class IncrementalParser {
                                                   TokenArray splicedTokens,
                                                   int offset,
                                                   int oldLen,
-                                                  String newText) {
+                                                  int firstChanged) {
         // Error recovery is decided by the whole attempt, not by one subtree, so neither the tree nor
         // the diagnostics of a broken file can be patched locally. Only clean to clean is spliced.
         if (checkpointNode == CstArray.NO_NODE || !diagnostics.isEmpty()) {
@@ -197,6 +243,13 @@ public final class IncrementalParser {
         var cpEnd = cst.spanEnd(checkpointNode);
 
         if (offset < cpStart || offset + oldLen > cpEnd) {
+            return Option.none();
+        }
+        // Issue #51: parse work thrown away before the checkpoint began looked this far. If the edit
+        // changed a token it saw, its outcome may change, and with it whether this node exists at all.
+        var priorReach = cst.priorReachAt(checkpointNode);
+
+        if (firstChanged < priorReach) {
             return Option.none();
         }
 
@@ -261,7 +314,14 @@ public final class IncrementalParser {
             return Option.none();
         }
 
-        var newCst = cst.spliceSubtree(checkpointNode, subCst, grafted, splicedTokens, tokenDelta, true);
+        var newCst = cst.spliceSubtree(checkpointNode,
+                                       subCst,
+                                       grafted,
+                                       splicedTokens,
+                                       tokenDelta,
+                                       true,
+                                       priorReach,
+                                       subCst.priorReachAt(subRoot));
 
         return Option.some(new ParseResult(newCst, List.of()));
     }

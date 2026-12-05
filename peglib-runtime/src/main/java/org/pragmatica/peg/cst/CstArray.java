@@ -20,7 +20,7 @@ import org.pragmatica.peg.token.TokenArray;
  * read-only after {@link CstArrayBuilder#build}.
  *
  * <p>Each node occupies eight slots: parent, kind, firstToken, lastToken, firstChild,
- * nextSibling, flags, reserved.
+ * nextSibling, flags, reserved. The last slot holds the node's prior reach (see {@link #priorReachAt}).
  *
  * <p>Trivia handling (§3.6) is purely positional: trivia tokens live in the underlying
  * {@code TokenArray}, and the helpers {@link #leadingTriviaTokens(int)} /
@@ -148,6 +148,18 @@ public final class CstArray {
         checkIndex(nodeIdx);
 
         return nodes[nodeIdx * NODE_STRIDE + OFFSET_RESERVED];
+    }
+
+    /**
+     * One past the furthest token that parse work thrown away before this node began had looked at: a
+     * failed alternative, optional or repetition, or a predicate of either kind. {@code 0} when none did.
+     * An edit whose first changed token lies below this value may change that work's outcome, and with it
+     * whether this node exists at all, so re-parsing the node alone is not enough (issue #51). Nodes the
+     * generated parser did not begin, such as {@code _ROOT} and error nodes, carry {@code 0}. Stored in
+     * the reserved slot, so {@link #reservedAt} returns the same value.
+     */
+    public int priorReachAt(int nodeIdx) {
+        return reservedAt(nodeIdx);
     }
 
     public boolean isError(int nodeIdx) {
@@ -370,6 +382,25 @@ public final class CstArray {
                                   TokenArray newTokens,
                                   int tokenDelta,
                                   boolean absoluteTokenIndices) {
+        return spliceSubtree(oldNodeIdx, newSubtree, newSubtreeRoot, newTokens, tokenDelta, absoluteTokenIndices, 0, 0);
+    }
+
+    /**
+     * Issue #51 overload — as above, and keeps every node's {@link #priorReachAt} true in the result.
+     * Copied nodes keep theirs, moved by {@code tokenDelta} where it points past the old subtree. Nodes of the
+     * new subtree get at least {@code graftFloor}: the replaced node's own prior reach, which was looked at
+     * before the subtree began and which a parse of the subtree alone cannot see. Nodes after the subtree
+     * get at least {@code afterFloor}: how far the new subtree's own thrown-away work looked, in the new
+     * token array, since in a full parse that work happens before they begin.
+     */
+    public CstArray spliceSubtree(int oldNodeIdx,
+                                  CstArray newSubtree,
+                                  int newSubtreeRoot,
+                                  TokenArray newTokens,
+                                  int tokenDelta,
+                                  boolean absoluteTokenIndices,
+                                  int graftFloor,
+                                  int afterFloor) {
         // Internal helper: callers (IncrementalParser, tests) pass validated inputs.
         var oldFirst = firstTokenAt(oldNodeIdx);
         var oldLast = lastTokenAt(oldNodeIdx);
@@ -387,6 +418,8 @@ public final class CstArray {
                                          newSubtreeRoot,
                                          tokenDelta,
                                          tokenBaseShift,
+                                         graftFloor,
+                                         afterFloor,
                                          NO_NODE);
 
         return builder.build(newRoot);
@@ -408,9 +441,11 @@ public final class CstArray {
                                           int newSubtreeRoot,
                                           int tokenDelta,
                                           int tokenBaseShift,
+                                          int graftFloor,
+                                          int afterFloor,
                                           int parentNewIdx) {
         if (currentOldIdx == targetOldIdx) {
-            return copySubtreeIntoBuilder(builder, newSubtree, newSubtreeRoot, parentNewIdx, tokenBaseShift);
+            return copySubtreeIntoBuilder(builder, newSubtree, newSubtreeRoot, parentNewIdx, tokenBaseShift, graftFloor);
         }
 
         var kind = oldCst.kindAt(currentOldIdx);
@@ -422,7 +457,15 @@ public final class CstArray {
         var newLast = (lastTok >= oldLast)
                       ? lastTok + tokenDelta
                       : lastTok;
-        var thisIdx = builder.beginNode(kind, newFirst, parentNewIdx);
+        // Prior reach is one past a token index: it moves with the tokens when it points past the old subtree.
+        var reach = oldCst.priorReachAt(currentOldIdx);
+        var movedReach = reach > oldLast + 1
+                         ? reach + tokenDelta
+                         : reach;
+        var newReach = firstTok > oldLast
+                       ? Math.max(movedReach, afterFloor)
+                       : movedReach;
+        var thisIdx = builder.beginNode(kind, newFirst, parentNewIdx, newReach);
 
         if (oldCst.isError(currentOldIdx)) {
             builder.setFlag(thisIdx, FLAG_ERROR);
@@ -441,6 +484,8 @@ public final class CstArray {
                                newSubtreeRoot,
                                tokenDelta,
                                tokenBaseShift,
+                               graftFloor,
+                               afterFloor,
                                thisIdx);
             child = oldCst.nextSiblingAt(child);
         }
@@ -467,11 +512,16 @@ public final class CstArray {
                                               CstArray newSubtree,
                                               int srcIdx,
                                               int parentNewIdx,
-                                              int tokenBaseShift) {
+                                              int tokenBaseShift,
+                                              int floor) {
         var kind = newSubtree.kindAt(srcIdx);
         var firstTok = newSubtree.firstTokenAt(srcIdx) + tokenBaseShift;
         var lastTok = newSubtree.lastTokenAt(srcIdx) + tokenBaseShift;
-        var thisIdx = builder.beginNode(kind, firstTok, parentNewIdx);
+        var reach = newSubtree.priorReachAt(srcIdx);
+        var shiftedReach = reach == 0
+                           ? 0
+                           : reach + tokenBaseShift;
+        var thisIdx = builder.beginNode(kind, firstTok, parentNewIdx, Math.max(shiftedReach, floor));
 
         if (newSubtree.isError(srcIdx)) {
             builder.setFlag(thisIdx, FLAG_ERROR);
@@ -480,7 +530,7 @@ public final class CstArray {
         var child = newSubtree.firstChildAt(srcIdx);
 
         while (child != NO_NODE) {
-            copySubtreeIntoBuilder(builder, newSubtree, child, thisIdx, tokenBaseShift);
+            copySubtreeIntoBuilder(builder, newSubtree, child, thisIdx, tokenBaseShift, floor);
             child = newSubtree.nextSiblingAt(child);
         }
 
