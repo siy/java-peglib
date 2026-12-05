@@ -1022,7 +1022,7 @@ public final class ParserGenerator {
             if (memoised) {
                 sb.append("        int memoEnd = cst.memoTryReplay(RULE_")
                   .append(rule.name())
-                  .append("_KIND, pos, parent);\n");
+                  .append("_KIND, pos, parent, discardedReach);\n");
                 emitMemoisedCall(sb, rule.name());
             }
 

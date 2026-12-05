@@ -285,6 +285,15 @@ public final class CstArrayBuilder {
      * replay, so a third parse at the same position replays again.
      */
     public int memoTryReplay(int ruleKind, int tokenPos, int newParent) {
+        return memoTryReplay(ruleKind, tokenPos, newParent, 0);
+    }
+
+    /**
+     * As {@link #memoTryReplay(int, int, int)}, raising every replayed node's prior reach to at least
+     * {@code priorReach}. The copies carry what was true at the first parse; work thrown away since, at or
+     * before the subtree's position, may have looked into it too (issue #51).
+     */
+    public int memoTryReplay(int ruleKind, int tokenPos, int newParent, int priorReach) {
         if (!memoSalvaged || memoRuleKind != ruleKind || memoTokenStart != tokenPos) {
             return -1;
         }
@@ -313,6 +322,7 @@ public final class CstArrayBuilder {
             nodes[base + 5] = nextSibling >= memoNodeStart && nextSibling < srcEnd
                               ? nextSibling + delta
                               : CstArray.NO_NODE;
+            nodes[base + 7] = Math.max(nodes[base + 7], priorReach);
         }
 
         nodeCount = newBase + memoCount;
