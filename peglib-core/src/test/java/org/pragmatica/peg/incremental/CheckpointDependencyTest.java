@@ -230,6 +230,61 @@ class CheckpointDependencyTest {
         assertThat(ip.current().kindNameAt(3)).isEqualTo("Decl");
     }
 
+    /** The repetition's iteration inline, so only the repetition restores the position. */
+    @Test
+    void failedInlineRepetition_madeToMatch() {
+        assertEditsMatchFreshParse("""
+            File <- Item*
+            Item <- (Name ':' Name ',')* Stmt
+            Stmt <- Name ((':' / ',') Name)* '=' Num ';'
+            Name <- [a-z]+
+            Num  <- [0-9]+
+            %whitespace <- [ ]+
+            """, "a : b = 1;", Set.of("Stmt"), new Edit(5, 0, " , c"));
+    }
+
+    /** The negative lookahead inline, so only the predicate restores the position. */
+    @Test
+    void inlineNegativeLookahead_startsToMatch() {
+        assertEditsMatchFreshParse(CHOICE_GRAMMAR.replace("Item <- Decl / Stmt", "Item <- !(Name '=' Name ';') Stmt"),
+                                   "a = 1; b = 2;", Set.of("Stmt"), new Edit(4, 1, "x"));
+    }
+
+    private static final String SUM_GRAMMAR = CHOICE_GRAMMAR.replace("Stmt <- Name '=' Value ';'", "Stmt <- Name '=' Value ('+' Value)* ';'");
+
+    /**
+     * A safe edit that adds tokens moves what later nodes recorded with them: the second edit changes the
+     * token {@code Decl} failed at in the second statement, now four tokens further on.
+     */
+    @Test
+    void recordedLooks_moveWithTheTokens() {
+        assertEditsMatchFreshParse(SUM_GRAMMAR, "a = 1; b = 2;", Set.of("Stmt"), new Edit(5, 0, " + 3"), new Edit(15, 1, "x"));
+    }
+
+    /** What the new subtree looked at past its end raises the nodes after it, not the ones before. */
+    @Test
+    void lookPastTheSubtree_doesNotRaiseTheNodesBeforeIt() {
+        var parser = PegParser.fromGrammar(SUM_GRAMMAR).unwrap();
+        var ip = new IncrementalParser(parser, "a = 1; b = 2;", Set.of("Stmt"));
+
+        ip.edit(12, 0, " + 3");
+        assertMatchesFreshParse(parser, ip);
+        ip.edit(5, 0, " + 4");
+        assertMatchesFreshParse(parser, ip);
+
+        assertThat(ip.partialReparseCount()).isEqualTo(2);
+    }
+
+    /**
+     * A char-level class reads a token's text, not only its kind: {@code z} to {@code b} keeps the token's
+     * kind and span, and still makes {@code Decl} match.
+     */
+    @Test
+    void sameKindDifferentText_isAChange() {
+        assertEditsMatchFreshParse(CHOICE_GRAMMAR.replace("Decl <- Name '=' Name ';'", "Decl <- Name '=' [a-m] ';'"),
+                                   "a = z; b = 2;", Set.of("Stmt"), new Edit(4, 1, "b"));
+    }
+
     private static final String MEMO_GRAMMAR = """
         File <- Item*
         Item <- Stmt '!' / Stmt ';'
