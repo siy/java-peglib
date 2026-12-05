@@ -285,6 +285,39 @@ class CheckpointDependencyTest {
                                    "a = z; b = 2;", Set.of("Stmt"), new Edit(4, 1, "b"));
     }
 
+    /**
+     * A memoised subtree is replayed after work thrown away at its own position looked into it: {@code !Pre}
+     * runs between the first parse of {@code Item} and its replay. Found by an independent verifier.
+     */
+    @Test
+    void memoReplay_afterALookaheadIntoTheSubtree() {
+        assertEditsMatchFreshParse("""
+            File <- Stmt+
+            Stmt <- Item '#' / !Pre Item ';' / Wild ';'
+            Pre  <- Name '+' '>'
+            Wild <- Name Op Op
+            Item <- Name Op Op?
+            Op   <- '+' / '-' / '>'
+            Name <- [a-z]+
+            %whitespace <- [ ]+
+            %memo Item
+            """, "a + - ;", Set.of("Item"), new Edit(4, 1, ">"));
+    }
+
+    /** The same through an optional: after the edit the fresh parse is broken. */
+    @Test
+    void memoReplay_afterAnOptionalIntoTheSubtree() {
+        assertEditsMatchFreshParse("""
+            File <- Stmt+
+            Stmt <- Item '#' / Pre? Item ';'
+            Pre  <- Name '+' '>' Name
+            Item <- Name Op Op? Name?
+            Op   <- '+' / '-' / '>'
+            Name <- [a-z]+
+            %memo Item
+            """, "a->a;", Set.of("Item"), new Edit(1, 1, "+"));
+    }
+
     private static final String MEMO_GRAMMAR = """
         File <- Item*
         Item <- Stmt '!' / Stmt ';'
