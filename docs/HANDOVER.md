@@ -1,8 +1,36 @@
 # peglib — Handover
 
-**Last updated:** 2026-11-25 — **0.7.5 SHIPPED to Maven Central** (deployment `9178650d`). Newest session first.
+**Last updated:** 2026-12-05 — #51 fixed on `fix/issue-51` (PR open, not merged). 0.7.5 is the latest release (deployment `9178650d`). Newest session first.
 
 ---
+
+## Session 17 — issue #51 fixed, unreleased (2026-12-05)
+
+CTO: take #51 at level B (enumerate the sites, write a red fixture first, then fix), open a PR and do not merge it.
+Re-measure 0.7.5 only on a quiet box (load under 1); load was about 2.5, so it was not measured. Branch
+`fix/issue-51`. Built against a local `.m2-local` (plain `cp -a` seed), nothing installed into `~/.m2`.
+
+- **Sites.** Discarded parse work that ran before a checkpoint began may have looked inside it, through any
+  of: a failed choice alternative, a failed optional, the last failed repetition iteration, either kind of
+  predicate, or a failed rule body. A trailing optional of the previous sibling peeks at the checkpoint's first
+  token. Named captures carry state outside the token stream. And reach values have to survive a splice:
+  copied nodes keep theirs (moved by the token delta), grafted nodes get at least the replaced node's value,
+  and nodes after the subtree get at least what the new subtree's own discarded work looked at. `%memo` replay
+  copies node records with their values, which is sound: everything thrown away between the original parse and
+  the replay began after the replayed subtree ended.
+- **Fix.** The generated parser keeps `discardedReach`, one past the furthest position any backtrack
+  abandoned. Every restore raises it, and every rule node stores it at begin, in the reserved slot (still 32
+  bytes per node). `IncrementalParser` computes the first token the edit may have changed. It re-parses a
+  checkpoint alone only when that token is at or past the node's prior reach. Otherwise it climbs to the
+  enclosing checkpoint and falls back to a full parse. Grammars using captures always parse whole.
+- **Evidence.** `CheckpointDependencyTest`: 19 tests, 12 of the first 13 red on `ddb34c0`, plus an 18,000-edit
+  seeded differential over six grammars built to hit the class. 17 mutants, all killed, with a green control.
+  Full `clean install` with lint and format on: 765 testcases, 0 failures, 0 skips. On `java25.peg` over
+  `FactoryClassGenerator`, 1,200 seeded edits took the partial path 1,074 times before and after the fix. No
+  wrong result in that sample before either, so java25 rarely hits this class.
+- **Not done.** No JMH run: the box was loaded. The hot-path change is one compare and store per backtrack,
+  plus one extra int write per node begin. Bench `Java25ParseBenchmark` interleaved with 0.7.5 on a quiet box
+  before release. `GParser` changes, so it needs regenerating.
 
 ## Session 16c — 0.7.5 shipped (2026-11-25)
 
