@@ -154,7 +154,9 @@ public final class CstArray {
      * One past the furthest token that parse work thrown away before this node began had looked at: a
      * failed alternative, optional or repetition, or a predicate of either kind. {@code 0} when none did.
      * An edit whose first changed token lies below this value may change that work's outcome, and with it
-     * whether this node exists at all, so re-parsing the node alone is not enough (issue #51). Nodes the
+     * whether this node exists at all, so re-parsing the node alone is not enough (issue #51). Work that was
+     * kept can also look without backtracking, when a guard holds; that look is at its own position, at most
+     * this node's first token, which the value does not cover. Nodes the
      * generated parser did not begin, such as {@code _ROOT} and error nodes, carry {@code 0}. Stored in
      * the reserved slot, so {@link #reservedAt} returns the same value.
      */
@@ -389,8 +391,8 @@ public final class CstArray {
      * Issue #51 overload — as above, and keeps every node's {@link #priorReachAt} true in the result.
      * Copied nodes keep theirs, moved by {@code tokenDelta} where it points past the old subtree. Nodes of the
      * new subtree get at least {@code graftFloor}: the replaced node's own prior reach, which was looked at
-     * before the subtree began and which a parse of the subtree alone cannot see. Nodes after the subtree
-     * get at least {@code afterFloor}: how far the new subtree's own thrown-away work looked, in the new
+     * before the subtree began and which a parse of the subtree alone cannot see. Nodes that began after the
+     * subtree, in parse order, get at least {@code afterFloor}: how far the new subtree's own thrown-away work looked, in the new
      * token array, since in a full parse that work happens before they begin.
      */
     public CstArray spliceSubtree(int oldNodeIdx,
@@ -420,6 +422,7 @@ public final class CstArray {
                                          tokenBaseShift,
                                          graftFloor,
                                          afterFloor,
+                                         new boolean[1],
                                          NO_NODE);
 
         return builder.build(newRoot);
@@ -443,9 +446,19 @@ public final class CstArray {
                                           int tokenBaseShift,
                                           int graftFloor,
                                           int afterFloor,
+                                          boolean[] grafted,
                                           int parentNewIdx) {
         if (currentOldIdx == targetOldIdx) {
-            return copySubtreeIntoBuilder(builder, newSubtree, newSubtreeRoot, parentNewIdx, tokenBaseShift, graftFloor);
+            var newIdx = copySubtreeIntoBuilder(builder,
+                                                newSubtree,
+                                                newSubtreeRoot,
+                                                parentNewIdx,
+                                                tokenBaseShift,
+                                                graftFloor);
+
+            grafted[0] = true;
+
+            return newIdx;
         }
 
         var kind = oldCst.kindAt(currentOldIdx);
@@ -462,7 +475,10 @@ public final class CstArray {
         var movedReach = reach > oldLast + 1
                          ? reach + tokenDelta
                          : reach;
-        var newReach = firstTok > oldLast
+        // "After the subtree" is parse order: this walk is pre-order, which is the order nodes began in, so a node
+        // reached once the graft is done began after it. Token order is not enough: a zero-width subtree ends at
+        // the token where the next node begins.
+        var newReach = grafted[0]
                        ? Math.max(movedReach, afterFloor)
                        : movedReach;
         var thisIdx = builder.beginNode(kind, newFirst, parentNewIdx, newReach);
@@ -486,6 +502,7 @@ public final class CstArray {
                                tokenBaseShift,
                                graftFloor,
                                afterFloor,
+                               grafted,
                                thisIdx);
             child = oldCst.nextSiblingAt(child);
         }

@@ -247,9 +247,11 @@ public final class IncrementalParser {
         }
         // Issue #51: parse work thrown away before the checkpoint began looked this far. If the edit
         // changed a token it saw, its outcome may change, and with it whether this node exists at all.
+        // Committed work also looks without backtracking, when a guard holds, but only at its own position,
+        // which is at most the checkpoint's first token: an edit that changes that token is never safe.
         var priorReach = cst.priorReachAt(checkpointNode);
 
-        if (firstChanged < priorReach) {
+        if (firstChanged < priorReach || firstChanged <= cst.firstTokenAt(checkpointNode)) {
             return Option.none();
         }
 
