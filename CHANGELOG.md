@@ -24,8 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `CstArray.priorReachAt(node)`, `CstArrayBuilder.beginNode(kind, first, parent, priorReach)` and
-  `setPriorReach`, and a `spliceSubtree` overload that keeps prior reach true across a splice. The value
+- `CstArray.priorReachAt(node)`, `CstArrayBuilder.beginNode(kind, first, parent, priorReach)`,
+  `setPriorReach` and `memoTryReplay(kind, pos, parent, priorReach)`, and a `spliceSubtree` overload that keeps prior reach true across a splice. The value
   lives in the node's reserved slot, so a node is still 32 bytes.
 - `Grammar.usesNamedCaptures()`.
 

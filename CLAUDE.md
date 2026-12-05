@@ -469,7 +469,7 @@ Async-profiler at `/opt/homebrew/lib/libasyncProfiler.dylib`. Use via JMH `-prof
 
 ## Tests
 
-**765 tests across 5 modules**, 0 failures, 0 skips (unreleased, #51 fixed; 747 with 1 skip at 0.7.5, 738 at 0.7.4, 698 at 0.7.3, 635 at 0.7.2, 576 at 0.7.1). The
+**767 tests across 5 modules**, 0 failures, 0 skips (unreleased, #51 fixed; 747 with 1 skip at 0.7.5, 738 at 0.7.4, 698 at 0.7.3, 635 at 0.7.2, 576 at 0.7.1). The
 count dropped from 1445 in 0.6.3 because the 0.5.x interpreter and its parity suites were
 deleted, not because coverage was lost.
 
@@ -492,7 +492,8 @@ Notable test classes for verification gates:
   mutation-checked
 - `CheckpointDependencyTest` — issue #51: one fixture per way discarded parse work can look into a
   checkpoint (choice, optional, repetition, both predicates, rule body, captures, reach across splices),
-  plus a seeded differential. 17 mutants of the fix, all killed
+  plus a seeded differential. 18 mutants of the fix, all killed. Includes `%memo` replay, which
+  an independent verifier broke after it was judged sound: a replayed node takes the current reach
 - `IncrementalDiagnosticsDifferentialTest` — seeded edits, incremental vs fresh parse; must keep
   exercising the partial path (it asserts that it does)
 - `MemoInteractionTest` — `%memo` against per-rule `%recover` and incremental reparse; all three
