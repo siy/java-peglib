@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   disappears. Both trees were clean, so nothing showed the difference, and a negative lookahead could even
   turn a broken file into a clean one. The generated parser now records, on every node, how far the work it
   threw away before that node had looked. The incremental parser re-parses a checkpoint alone only when the
-  edit lies past that point. Otherwise it tries the enclosing checkpoint, which began earlier, and falls
+  edit lies past that point and leaves the checkpoint's first token unchanged, since kept work may have looked
+  at that token without backtracking. Otherwise it tries the enclosing checkpoint, which began earlier, and falls
   back to a full parse. `GParser` changes; regenerate. A grammar that uses named captures or
   back-references is always re-parsed whole, because their state is not in the token stream. On
   `java25.peg` the partial path is taken as often as before: 1,074 of 1,200 seeded edits over

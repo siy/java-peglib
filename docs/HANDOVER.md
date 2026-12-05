@@ -25,10 +25,18 @@ Re-measure 0.7.5 only on a quiet box (load under 1); load was about 2.5, so it w
   bytes per node). `IncrementalParser` computes the first token the edit may have changed. It re-parses a
   checkpoint alone only when that token is at or past the node's prior reach. Otherwise it climbs to the
   enclosing checkpoint and falls back to a full parse. Grammars using captures always parse whole.
-- **Evidence.** `CheckpointDependencyTest`: 21 tests, 12 of the first 13 red on `ddb34c0`, plus an 18,000-edit
-  seeded differential over six grammars built to hit the class. 18 mutants, all killed, with a green control. The verifier's own differential
+- **Review (CodeRabbit, PR #53), two more holes, same component, so fixed as invariants rather than patches.**
+  (1) Kept work also looks without backtracking, when a guard holds (`LShift <- '<' '<' !'='`). That look is
+  at its own position, at most the checkpoint's first token. So an edit that changes the first token is never
+  safe for that checkpoint. This was the first design, and it was dropped on the false belief that every peek
+  ends in a backtrack. (2) In a splice, "after the subtree" means began after it in pre-order, not token order:
+  a zero-width subtree ends at the token where the next node begins. Through `IncrementalParser` that case is
+  now unreachable, because rule (1) refuses zero-width checkpoints, so it is pinned by `SpliceSubtreeTest`.
+- **Evidence.** `CheckpointDependencyTest`: 24 tests, 12 of the first 13 red on `ddb34c0`, plus an 18,000-edit
+  seeded differential over six grammars built to hit the class. 20 mutants, all killed on the final code, with a green control (re-run in full after
+  the review fixes: the stricter rule had absorbed two fixtures, which were replaced). The verifier's own differential
   (21 grammars, about 270,000 edits, red on `ddb34c0`) has 0 bad results on the tip.
-  Full `clean install` with lint and format on: 767 testcases, 0 failures, 0 skips. On `java25.peg` over
+  Full `clean install` with lint and format on: 771 testcases, 0 failures, 0 skips. On `java25.peg` over
   `FactoryClassGenerator`, 1,200 seeded edits took the partial path 1,074 times before and after the fix. No
   wrong result in that sample before either, so java25 rarely hits this class.
 - **Not done.** No JMH run: the box was loaded. The hot-path change is one compare and store per backtrack,
