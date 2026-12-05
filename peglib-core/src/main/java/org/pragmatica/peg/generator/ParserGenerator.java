@@ -264,34 +264,12 @@ public final class ParserGenerator {
             if (grammar.memoRules().isEmpty()) {
                 return Set.of();
             }
-
-            for (var rule : grammar.rules()) {
-                if (containsCapture(rule.expression())) {
-                    return Set.of();
-                }
+            // Replay skips capture registration, so a grammar that uses captures anywhere memoises nothing.
+            if (grammar.usesNamedCaptures()) {
+                return Set.of();
             }
 
             return Set.copyOf(grammar.memoRules());
-        }
-
-        private static boolean containsCapture(Expression expr) {
-            return switch (expr) {
-                case Expression.Capture __ -> true;
-                case Expression.CaptureScope __ -> true;
-                case Expression.BackReference __ -> true;
-                case Expression.Sequence seq -> seq.elements().stream().anyMatch(Renderer::containsCapture);
-                case Expression.Choice ch -> ch.alternatives().stream().anyMatch(Renderer::containsCapture);
-                case Expression.ZeroOrMore e -> containsCapture(e.expression());
-                case Expression.OneOrMore e -> containsCapture(e.expression());
-                case Expression.Optional e -> containsCapture(e.expression());
-                case Expression.Repetition e -> containsCapture(e.expression());
-                case Expression.And e -> containsCapture(e.expression());
-                case Expression.Not e -> containsCapture(e.expression());
-                case Expression.TokenBoundary e -> containsCapture(e.expression());
-                case Expression.Ignore e -> containsCapture(e.expression());
-                case Expression.Group e -> containsCapture(e.expression());
-                default -> false;
-            };
         }
 
         Result<GeneratedParser> render() {
@@ -552,6 +530,11 @@ public final class ParserGenerator {
             sb.append("    private int errorTok;\n");
             sb.append("    private String expected;\n");
             sb.append("    private int lastReportedTok;\n");
+            // Issue #51 — one past the furthest token any thrown-away parse work has looked at. Every
+            // backtrack raises it to the position being abandoned, which is at or past every token that
+            // work examined; each rule node records it at begin, and the incremental engine compares it
+            // with the first token an edit changed.
+            sb.append("    private int discardedReach;\n");
             if (!memoRules.isEmpty()) {
                 sb.append("    private int memoErrorTok = -1;\n");
                 sb.append("    private String memoExpected;\n");
@@ -649,6 +632,8 @@ public final class ParserGenerator {
             sb.append("        }\n");
             sb.append("        if (rootLastTok < rootFirstTok) rootLastTok = rootFirstTok;\n");
             sb.append("        p.cst.endNode(rootIdx, rootLastTok);\n");
+            // The root carries how far the subtree's own thrown-away work looked, for the nodes after it.
+            sb.append("        p.cst.setPriorReach(rootIdx, p.discardedReach);\n");
             sb.append("        CstArray cstArr = p.cst.build(rootIdx);\n");
             sb.append("        return new ParseResult(cstArr, p.diagnostics);\n");
             sb.append("    }\n\n");
@@ -1037,7 +1022,7 @@ public final class ParserGenerator {
             if (memoised) {
                 sb.append("        int memoEnd = cst.memoTryReplay(RULE_")
                   .append(rule.name())
-                  .append("_KIND, pos, parent);\n");
+                  .append("_KIND, pos, parent, discardedReach);\n");
                 emitMemoisedCall(sb, rule.name());
             }
 
@@ -1046,7 +1031,7 @@ public final class ParserGenerator {
             sb.append("        int savedNodes = cst.currentNodeCount();\n");
             sb.append("        int self = cst.beginNode(RULE_")
               .append(rule.name())
-              .append("_KIND, firstTok, parent);\n");
+              .append("_KIND, firstTok, parent, discardedReach);\n");
             var ruleKind = classification.kinds().getOrDefault(rule.name(), RuleKind.PARSER);
             var ctx = new EmitContext(rule.name(), 1, sb, ruleKind);
             var bodyResult = emitExpression(rule.expression(), ctx);
@@ -1820,7 +1805,10 @@ public final class ParserGenerator {
                 ctx.sb.append(indent(altBody.depth)).append("matched_").append(label).append(" = true;\n");
                 ctx.sb.append(indent(altCtx.depth)).append("} while (false);\n");
                 ctx.sb.append(indent(altCtx.depth)).append("if (!matched_").append(label).append(") {\n");
-                ctx.sb.append(indent(altCtx.depth + 1)).append("pos = savedPos_").append(label).append(";\n");
+                ctx.sb.append(indent(altCtx.depth + 1))
+                      .append("if (pos >= discardedReach) discardedReach = pos + 1; pos = savedPos_")
+                      .append(label)
+                      .append(";\n");
                 ctx.sb.append(indent(altCtx.depth + 1)).append("cst.truncate(savedNodes_").append(label).append(");\n");
                 ctx.sb.append(indent(altCtx.depth)).append("}\n");
                 ctx.sb.append(indent(inner.depth)).append("}\n");
@@ -1894,7 +1882,10 @@ public final class ParserGenerator {
             ctx.sb.append(indent(inner2.depth)).append("iterOk_").append(label).append(" = true;\n");
             ctx.sb.append(indent(body.depth)).append("} while (false);\n");
             ctx.sb.append(indent(body.depth)).append("if (!iterOk_").append(label).append(") {\n");
-            ctx.sb.append(indent(inner2.depth)).append("pos = savedPos_").append(label).append(";\n");
+            ctx.sb.append(indent(inner2.depth))
+                  .append("if (pos >= discardedReach) discardedReach = pos + 1; pos = savedPos_")
+                  .append(label)
+                  .append(";\n");
             ctx.sb.append(indent(inner2.depth)).append("cst.truncate(savedNodes_").append(label).append(");\n");
             ctx.sb.append(indent(inner2.depth)).append("break;\n");
             ctx.sb.append(indent(body.depth)).append("}\n");
@@ -1945,7 +1936,10 @@ public final class ParserGenerator {
             ctx.sb.append(indent(inner2.depth)).append("optOk_").append(label).append(" = true;\n");
             ctx.sb.append(indent(body.depth)).append("} while (false);\n");
             ctx.sb.append(indent(body.depth)).append("if (!optOk_").append(label).append(") {\n");
-            ctx.sb.append(indent(inner2.depth)).append("pos = savedPos_").append(label).append(";\n");
+            ctx.sb.append(indent(inner2.depth))
+                  .append("if (pos >= discardedReach) discardedReach = pos + 1; pos = savedPos_")
+                  .append(label)
+                  .append(";\n");
             ctx.sb.append(indent(inner2.depth)).append("cst.truncate(savedNodes_").append(label).append(");\n");
             ctx.sb.append(indent(body.depth)).append("}\n");
             ctx.sb.append(indent(ctx.depth)).append("}\n");
@@ -2010,7 +2004,10 @@ public final class ParserGenerator {
             ctx.sb.append(indent(inner2.depth)).append("andOk_").append(label).append(" = true;\n");
             ctx.sb.append(indent(body.depth)).append("} while (false);\n");
             // Always restore saved state: and-predicate is non-consuming.
-            ctx.sb.append(indent(body.depth)).append("pos = savedPos_").append(label).append(";\n");
+            ctx.sb.append(indent(body.depth))
+                  .append("if (pos >= discardedReach) discardedReach = pos + 1; pos = savedPos_")
+                  .append(label)
+                  .append(";\n");
             ctx.sb.append(indent(body.depth)).append("cst.truncate(savedNodes_").append(label).append(");\n");
             ctx.sb.append(indent(body.depth))
                   .append("if (!andOk_")
@@ -2061,7 +2058,10 @@ public final class ParserGenerator {
 
             ctx.sb.append(indent(inner2.depth)).append("notMatched_").append(label).append(" = true;\n");
             ctx.sb.append(indent(body.depth)).append("} while (false);\n");
-            ctx.sb.append(indent(body.depth)).append("pos = savedPos_").append(label).append(";\n");
+            ctx.sb.append(indent(body.depth))
+                  .append("if (pos >= discardedReach) discardedReach = pos + 1; pos = savedPos_")
+                  .append(label)
+                  .append(";\n");
             ctx.sb.append(indent(body.depth)).append("cst.truncate(savedNodes_").append(label).append(");\n");
             ctx.sb.append(indent(body.depth)).append("errorTok = savedErrorTok_").append(label).append(";\n");
             ctx.sb.append(indent(body.depth)).append("expected = savedExpected_").append(label).append(";\n");
@@ -2344,7 +2344,8 @@ public final class ParserGenerator {
     private static final class EmitContext {
         // Top-level fail action used at the rule body root: restore the rule's
         // saved state and return false from parseFoo.
-        static final String RULE_BODY_FAIL_ACTION = "pos = savedPos; cst.truncate(savedNodes); return false;";
+        static final String RULE_BODY_FAIL_ACTION = "if (pos >= discardedReach) discardedReach = pos + 1; pos = savedPos; cst.truncate(savedNodes); return false;";
+
         // Common fail action: break out of the immediately enclosing
         // do { ... } while (false) loop.
         static final String BREAK_FAIL_ACTION = "break;";

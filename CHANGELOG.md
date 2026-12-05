@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **The incremental parser no longer keeps a tree that a fresh parse would not build** (issue #51). It
+  re-parsed the smallest checkpoint subtree around an edit and spliced it in. That is wrong when parse
+  work thrown away before the subtree began had looked inside it: an alternative that failed there (or an
+  optional, a repetition, or a predicate) can succeed after the edit, and the whole subtree changes or
+  disappears. Both trees were clean, so nothing showed the difference, and a negative lookahead could even
+  turn a broken file into a clean one. The generated parser now records, on every node, how far the work it
+  threw away before that node had looked. The incremental parser re-parses a checkpoint alone only when the
+  edit lies past that point and leaves the checkpoint's first token unchanged, since kept work may have looked
+  at that token without backtracking. Otherwise it tries the enclosing checkpoint, which began earlier, and falls
+  back to a full parse. `GParser` changes; regenerate. A grammar that uses named captures or
+  back-references is always re-parsed whole, because their state is not in the token stream. On
+  `java25.peg` the partial path is taken as often as before: 1,074 of 1,200 seeded edits over
+  `FactoryClassGenerator`, both before and after the fix.
+
+### Added
+
+- `CstArray.priorReachAt(node)`, `CstArrayBuilder.beginNode(kind, first, parent, priorReach)`,
+  `setPriorReach` and `memoTryReplay(kind, pos, parent, priorReach)`, and a `spliceSubtree` overload that keeps prior reach true across a splice. The value
+  lives in the node's reserved slot, so a node is still 32 bytes.
+- `Grammar.usesNamedCaptures()`.
+
 ## [0.7.5] - 2026-11-25
 
 ### Fixed

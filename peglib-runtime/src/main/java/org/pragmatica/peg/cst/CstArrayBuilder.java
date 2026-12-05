@@ -113,6 +113,15 @@ public final class CstArrayBuilder {
      * at least non-negative; {@link #endNode} sets the final value.
      */
     public int beginNode(int kind, int firstToken, int parent) {
+        return beginNode(kind, firstToken, parent, 0);
+    }
+
+    /**
+     * As {@link #beginNode(int, int, int)}, recording the node's prior reach: one past the furthest token
+     * that parse work thrown away before the node began had looked at, or {@code 0}. See
+     * {@link CstArray#priorReachAt}.
+     */
+    public int beginNode(int kind, int firstToken, int parent, int priorReach) {
         var newIdx = nodeCount;
 
         ensureNodeCapacity(newIdx + 1);
@@ -125,7 +134,7 @@ public final class CstArrayBuilder {
         nodes[base + 4] = CstArray.NO_NODE;
         nodes[base + 5] = CstArray.NO_NODE;
         nodes[base + 6] = 0;
-        nodes[base + 7] = 0;
+        nodes[base + 7] = priorReach;
         nodeCount++;
 
         return newIdx;
@@ -153,6 +162,12 @@ public final class CstArrayBuilder {
     @SuppressWarnings("JBCT-RET-01")
     public void setFlag(int nodeIdx, int flag) {
         nodes[nodeIdx * CstArray.NODE_STRIDE + 6] |= flag;
+    }
+
+    /** Overwrite the prior reach of {@code nodeIdx}; see {@link CstArray#priorReachAt}. */
+    @SuppressWarnings("JBCT-RET-01")
+    public void setPriorReach(int nodeIdx, int priorReach) {
+        nodes[nodeIdx * CstArray.NODE_STRIDE + 7] = priorReach;
     }
 
     public int currentNodeCount() {
@@ -270,6 +285,15 @@ public final class CstArrayBuilder {
      * replay, so a third parse at the same position replays again.
      */
     public int memoTryReplay(int ruleKind, int tokenPos, int newParent) {
+        return memoTryReplay(ruleKind, tokenPos, newParent, 0);
+    }
+
+    /**
+     * As {@link #memoTryReplay(int, int, int)}, raising every replayed node's prior reach to at least
+     * {@code priorReach}. The copies carry what was true at the first parse; work thrown away since, at or
+     * before the subtree's position, may have looked into it too (issue #51).
+     */
+    public int memoTryReplay(int ruleKind, int tokenPos, int newParent, int priorReach) {
         if (!memoSalvaged || memoRuleKind != ruleKind || memoTokenStart != tokenPos) {
             return -1;
         }
@@ -298,6 +322,7 @@ public final class CstArrayBuilder {
             nodes[base + 5] = nextSibling >= memoNodeStart && nextSibling < srcEnd
                               ? nextSibling + delta
                               : CstArray.NO_NODE;
+            nodes[base + 7] = Math.max(nodes[base + 7], priorReach);
         }
 
         nodeCount = newBase + memoCount;

@@ -405,6 +405,36 @@ public record Grammar(List<Rule> rules,
     }
 
     /**
+     * Whether any rule uses a named capture, a capture scope or a back-reference. Their state lives
+     * outside the token stream: generated parsers memoise nothing for such a grammar, and the incremental
+     * engine never re-parses one subtree alone.
+     */
+    public boolean usesNamedCaptures() {
+        return rules.stream()
+                    .anyMatch(rule -> containsCapture(rule.expression()));
+    }
+
+    private static boolean containsCapture(Expression expr) {
+        return switch (expr) {
+            case Expression.Capture __ -> true;
+            case Expression.CaptureScope __ -> true;
+            case Expression.BackReference __ -> true;
+            case Expression.Sequence seq -> seq.elements().stream().anyMatch(Grammar::containsCapture);
+            case Expression.Choice ch -> ch.alternatives().stream().anyMatch(Grammar::containsCapture);
+            case Expression.ZeroOrMore e -> containsCapture(e.expression());
+            case Expression.OneOrMore e -> containsCapture(e.expression());
+            case Expression.Optional e -> containsCapture(e.expression());
+            case Expression.Repetition e -> containsCapture(e.expression());
+            case Expression.And e -> containsCapture(e.expression());
+            case Expression.Not e -> containsCapture(e.expression());
+            case Expression.TokenBoundary e -> containsCapture(e.expression());
+            case Expression.Ignore e -> containsCapture(e.expression());
+            case Expression.Group e -> containsCapture(e.expression());
+            default -> false;
+        };
+    }
+
+    /**
      * Build a lookup map for efficient rule access.
      */
     public Map<String, Rule> ruleMap() {
