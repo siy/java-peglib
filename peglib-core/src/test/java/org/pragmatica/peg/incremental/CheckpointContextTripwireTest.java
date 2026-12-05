@@ -2,7 +2,6 @@ package org.pragmatica.peg.incremental;
 
 import java.util.Set;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.pragmatica.peg.PegParser;
 import org.pragmatica.peg.cst.CstArray;
@@ -37,20 +36,6 @@ class CheckpointContextTripwireTest {
         return sb.toString().trim();
     }
 
-    /** Tripwire: pins the current, wrong result. When this fails, #51 is fixed: enable the test below. */
-    @Test
-    void earlierAlternativeMadeToMatch_isMissedByThePartialPath_issue51() {
-        var parser = PegParser.fromGrammar(GRAMMAR).unwrap();
-        var ip = new IncrementalParser(parser, "a = 1; b = 2;", Set.of("Stmt"));
-
-        ip.edit(4, 1, "x");
-
-        assertThat(ip.partialReparseCount()).isEqualTo(1);
-        assertThat(kinds(ip.current())).isEqualTo("_ROOT File Item Stmt Value Item Stmt Value");
-        assertThat(kinds(parser.parse(ip.input()).cst())).isEqualTo("_ROOT File Item Decl Item Stmt Value");
-    }
-
-    @Disabled("issue #51: the partial path cannot see a choice above the checkpoint")
     @Test
     void earlierAlternativeMadeToMatch_matchesAFreshParse() {
         var parser = PegParser.fromGrammar(GRAMMAR).unwrap();
