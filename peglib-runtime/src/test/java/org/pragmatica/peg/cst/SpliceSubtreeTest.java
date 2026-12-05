@@ -297,6 +297,38 @@ class SpliceSubtreeTest {
         .isEqualTo(newTokens.input());
     }
 
+    /**
+     * Issue #51: a node that began after the grafted subtree gets at least {@code afterFloor}, even when the
+     * subtree is zero-width and ends at the token where that node begins. "After" is parse order. Nodes that
+     * began before it, here the parent, keep their own value.
+     */
+    @Test
+    void afterFloor_reachesTheNodeAfterAZeroWidthSubtreeAtTheSameToken() {
+        var input = "aabb";
+        var tb = new TokenArrayBuilder(input);
+        tb.append(TOK, 0, 2);
+        tb.append(TOK, 2, 4);
+        var tokens = tb.build(TOKEN_NAMES);
+        var b = new CstArrayBuilder(input, tokens, RULE_TABLE);
+        var file = b.beginNode(KIND_FILE, 0, CstArray.NO_NODE, 0);
+        var probe = b.beginNode(KIND_REPLACED, 0, file, 0);
+        b.endNode(probe, 0);
+        var stmt = b.beginNode(KIND_STMT, 0, file, 1);
+        b.endNode(stmt, 1);
+        b.endNode(file, 1);
+        var baseline = b.build(file);
+        var sb = new CstArrayBuilder(input, tokens, RULE_TABLE);
+        var subRoot = sb.beginNode(KIND_REPLACED, 0, CstArray.NO_NODE, 0);
+        sb.endNode(subRoot, 0);
+        var sub = sb.build(subRoot);
+
+        var spliced = baseline.spliceSubtree(probe, sub, subRoot, tokens, 0, true, 0, 2);
+
+        assertThat(spliced.kindAt(2)).isEqualTo(KIND_STMT);
+        assertThat(spliced.priorReachAt(2)).isEqualTo(2);
+        assertThat(spliced.priorReachAt(0)).isZero();
+    }
+
     // null/range/ruleTable validation tests removed: defensive validation in
     // CstArray.spliceSubtree was dropped as part of the JBCT conformance refactor.
     // Callers (IncrementalParser, tests) supply validated inputs.

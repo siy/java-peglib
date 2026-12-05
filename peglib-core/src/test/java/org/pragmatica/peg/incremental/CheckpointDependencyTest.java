@@ -88,6 +88,19 @@ class CheckpointDependencyTest {
             """, "a : b = 1;", Set.of("Stmt"), new Edit(5, 0, " : c"));
     }
 
+    /** The optional inline, so only the optional restores the position, and the edit is past the first token. */
+    @Test
+    void failedInlineOptional_madeToMatch() {
+        assertEditsMatchFreshParse("""
+            File <- Item*
+            Item <- (Name ':' Name ':')? Stmt
+            Stmt <- Name (':' Name)* '=' Num ';'
+            Name <- [a-z]+
+            Num  <- [0-9]+
+            %whitespace <- [ ]+
+            """, "a : b = 1;", Set.of("Stmt"), new Edit(5, 0, " : c"));
+    }
+
     /** A repetition before the checkpoint stopped inside it; the edit lets it take one more iteration. */
     @Test
     void failedRepetition_madeToMatch() {
@@ -135,11 +148,11 @@ class CheckpointDependencyTest {
     void captureReadAfterTheCheckpoint() {
         assertEditsMatchFreshParse("""
             File <- Stmt End
-            Stmt <- $t<Name> '=' Num ';'
+            Stmt <- Num '=' $t<Name> ';'
             End <- $t '!'
             Name <- [a-z]+
             Num  <- [0-9]+
-            """, "a=1;a!", Set.of("Stmt"), new Edit(0, 1, "b"));
+            """, "1=a;a!", Set.of("Stmt"), new Edit(2, 1, "b"));
     }
 
     private static final String LONG_GRAMMAR = """
@@ -316,6 +329,44 @@ class CheckpointDependencyTest {
             Name <- [a-z]+
             %memo Item
             """, "a->a;", Set.of("Item"), new Edit(1, 1, "+"));
+    }
+
+    /**
+     * Committed work looks at the token after it without backtracking when a guard holds: {@code !'='} in
+     * {@code LShift} succeeds and records nothing. That token is the checkpoint's first, so an edit changing it
+     * is never safe for that checkpoint. Found in review (CodeRabbit, PR #53).
+     */
+    @Test
+    void guardThatHolds_lookedAtTheFirstToken() {
+        assertEditsMatchFreshParse("""
+            File   <- LShift Outer
+            LShift <- '<' '<' !'='
+            Outer  <- '='? Inner ';'
+            Inner  <- Name
+            Name   <- [a-z]+
+            %parser Outer
+            %parser Inner
+            """, "<<x;", Set.of("Outer", "Inner"), new Edit(2, 0, "="));
+    }
+
+    /**
+     * A zero-width checkpoint ends before the node after it begins, at the same token. What the new subtree
+     * looked at must still raise that node: "after" is parse order, not token order. Found in review
+     * (CodeRabbit, PR #53).
+     */
+    @Test
+    void zeroWidthCheckpoint_raisesTheNodeAfterItAtTheSameToken() {
+        assertEditsMatchFreshParse("""
+            File <- Probe Stmt
+            Probe <- &('a' / ('b' '=' Num ';'))
+            Stmt <- ('a' / 'b') '=' Value ';'
+            Value <- Num / Name
+            Name <- [a-z]+
+            Num <- [0-9]+
+            %parser Probe
+            %parser Stmt
+            %parser Value
+            """, "a=1;", Set.of("Probe", "Stmt"), new Edit(0, 1, "b"), new Edit(2, 1, "x"));
     }
 
     private static final String MEMO_GRAMMAR = """
