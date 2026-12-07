@@ -1,10 +1,10 @@
 # peglib — Handover
 
-**Last updated:** 2026-12-05 — #51 fixed on `fix/issue-51` (PR open, not merged). 0.7.5 is the latest release (deployment `9178650d`). Newest session first.
+**Last updated:** 2026-12-07 — #51 fixed and merged to main (PR #53, `2d9b525`), not released; release waits on JMH. 0.7.5 is the latest release (deployment `9178650d`). Newest session first.
 
 ---
 
-## Session 17 — issue #51 fixed, unreleased (2026-12-05)
+## Session 17 — issue #51 fixed, merged, unreleased (2026-12-05)
 
 CTO: take #51 at level B (enumerate the sites, write a red fixture first, then fix), open a PR and do not merge it.
 Re-measure 0.7.5 only on a quiet box (load under 1); load was about 2.5, so it was not measured. Branch
@@ -42,6 +42,10 @@ Re-measure 0.7.5 only on a quiet box (load under 1); load was about 2.5, so it w
 - **Not done.** No JMH run: the box was loaded. The hot-path change is one compare and store per backtrack,
   plus one extra int write per node begin. Bench `Java25ParseBenchmark` interleaved with 0.7.5 on a quiet box
   before release. `GParser` changes, so it needs regenerating.
+- **State at restart (2026-12-07).** PR #53 merged by the owner on 2026-12-05 as `2d9b525`; `fix/issue-51`
+  deleted. Next and only open step: when load is under 1, build the bench jar into `.m2-local` (never `~/.m2`;
+  its write marker is stale) and run `Java25ParseBenchmark` from `peglib-core/`, interleaved with 0.7.5. No tag
+  or release before that result reaches the CTO.
 
 ## Session 16c — 0.7.5 shipped (2026-11-25)
 
