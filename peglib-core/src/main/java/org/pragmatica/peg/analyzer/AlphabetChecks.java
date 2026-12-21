@@ -76,7 +76,7 @@ final class AlphabetChecks {
             return;
         }
 
-        var effect = cc.negated()
+        var effect = !cc.negated()
                      ? "still matches the characters above U+00FF it lists: a negated class accepts every character"
                       + " above U+00FF"
                      : "never matches the characters above U+00FF it lists: the lexer drops them";
