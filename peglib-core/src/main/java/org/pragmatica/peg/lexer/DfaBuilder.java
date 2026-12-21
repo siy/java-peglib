@@ -266,6 +266,18 @@ public final class DfaBuilder {
             }
         }
 
+        /**
+         * Issue #55 — a literal names a character above U+00FF. The DFA alphabet is 0..255 plus one
+         * transition shared by every character above it, so no literal can match such a character
+         * exactly: {@code '≤'} and {@code '≥'} would take the same edge.
+         */
+        record LiteralOutsideAlphabet(String text, int index) implements DfaBuildError {
+            @Override
+            public String message() {
+                return "Literal '" + text + "' cannot be compiled to the lexer: " + describeOutsideAlphabet(text, index);
+            }
+        }
+
         record NoLexerRules() implements DfaBuildError {
             @Override
             public String message() {
@@ -293,6 +305,14 @@ public final class DfaBuilder {
 
             combinedLiterals.addAll(inlineLiterals);
             combinedLiterals.addAll(aliasLiterals);
+            for (var lit : combinedLiterals) {
+                int outside = firstOutsideAlphabet(lit.text);
+
+                if (outside >= 0) {
+                    return new DfaBuildError.LiteralOutsideAlphabet(lit.text, outside).result();
+                }
+            }
+
             var nfa = buildNfaWithSkips(grammar, classification, assignment, combinedLiterals, skipped);
 
             return Result.success(new Built(subsetConstruction(nfa), assignment, List.copyOf(skipped)));
@@ -1243,6 +1263,16 @@ public final class DfaBuilder {
                : text + CS_KEY_SUFFIX;
     }
 
+    /** The literal text an {@link #inlineLiteralKey} names (lower-cased when case-insensitive). */
+    public static String inlineLiteralText(String key) {
+        var suffix = key.endsWith(CI_KEY_SUFFIX)
+                     ? CI_KEY_SUFFIX
+                     : CS_KEY_SUFFIX;
+
+        return key.substring(0,
+                             key.length() - suffix.length());
+    }
+
     /**
      * Build the combined NFA for all LEXER-classified rules, all inline literals
      * extracted from PARSER/MIXED bodies, and the ANY_CHAR fallback. Priority is
@@ -1877,6 +1907,10 @@ public final class DfaBuilder {
         if (openText.isEmpty() || closeText.isEmpty() || !closeText.equals(notLit.text())) {
             return Option.none();
         }
+        // Issue #55 — a delimiter outside the alphabet is refused by the literal path instead.
+        if (firstOutsideAlphabet(openText) >= 0 || firstOutsideAlphabet(closeText) >= 0) {
+            return Option.none();
+        }
 
         if (openLit.caseInsensitive() || closeLit.caseInsensitive() || notLit.caseInsensitive()) {
             return Option.none();
@@ -2029,7 +2063,12 @@ public final class DfaBuilder {
 
     private static Result<Fragment> compileExpression(Nfa nfa, Expression expr, String ruleName) {
         return switch (expr) {
-            case Expression.Literal lit -> Result.success(compileLiteral(nfa, lit));
+            case Expression.Literal lit -> firstOutsideAlphabet(lit.text()) < 0
+                                           ? Result.success(compileLiteral(nfa, lit))
+                                           : unsupported(ruleName,
+                                                         "Literal",
+                                                         describeOutsideAlphabet(lit.text(),
+                                                                                 firstOutsideAlphabet(lit.text())));
             case Expression.CharClass cc -> Result.success(compileCharClass(nfa, cc));
             case Expression.Any __ -> Result.success(compileAny(nfa));
             case Expression.Sequence seq -> {
@@ -2075,6 +2114,29 @@ public final class DfaBuilder {
                                                          "Dictionary",
                                                          "dictionary not yet supported in DFA path");
         };
+    }
+
+    /**
+     * Issue #55 — the index of the first character of {@code text} above the DFA alphabet, or -1.
+     * Such a character can be reached only through the shared non-ASCII transition, which no
+     * literal can use without matching every other character above U+00FF as well.
+     */
+    public static int firstOutsideAlphabet(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) >= ALPHABET) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    public static String describeOutsideAlphabet(String text, int index) {
+        return String.format("character U+%04X at offset %d is above U+00FF; the lexer matches those characters"
+                            + " only all together (as '.' or a negated class does), never one by one. Spell the"
+                            + " token in characters up to U+00FF",
+                             text.codePointAt(index),
+                             index);
     }
 
     private static Result<Fragment> unsupported(String ruleName, String kind, String detail) {

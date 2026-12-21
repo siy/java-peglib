@@ -93,6 +93,8 @@ public final class Analyzer {
         findings.addAll(checkUnreachableKinds());
         findings.addAll(checkIgnoredTokenBoundaries());
         findings.addAll(CharLevelChecks.check(grammar));
+        findings.addAll(AlphabetChecks.check(grammar));
+        findings.addAll(ShadowedClassChecks.check(grammar));
         findings.replaceAll(finding -> locate(finding, locatedRules));
         // Stable sort: by rule name, then tag, then severity. Ensures deterministic output.
         findings.sort(Comparator.<Finding, String> comparing(Finding::ruleName)
