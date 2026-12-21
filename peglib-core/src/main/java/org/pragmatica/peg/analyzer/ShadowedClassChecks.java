@@ -35,10 +35,9 @@ final class ShadowedClassChecks {
 
     static List<Finding> check(Grammar grammar) {
         return RuleClassifier.classify(grammar)
-                             .flatMap(classification -> DfaBuilder.build(grammar, classification)
-                                                                  .map(built -> run(grammar,
-                                                                                    classification,
-                                                                                    built)))
+                             .flatMap(classification -> DfaBuilder.build(grammar, classification).map(built -> run(grammar,
+                                                                                                                   classification,
+                                                                                                                   built)))
                              .or(List::of);
     }
 
@@ -49,21 +48,13 @@ final class ShadowedClassChecks {
         var findings = new ArrayList<Finding>();
 
         for (var rule : grammar.rules()) {
-            var kind = built.kinds()
-                            .ruleNameToKind()
-                            .get(rule.name());
+            var kind = built.kinds().ruleNameToKind().get(rule.name());
 
-            if (kind == null || classification.kinds()
-                                              .get(rule.name()) != RuleKind.LEXER) {
+            if (kind == null || classification.kinds().get(rule.name()) != RuleKind.LEXER) {
                 continue;
             }
 
-            singlePositiveClass(rule.expression()).onPresent(cc -> checkClass(rule,
-                                                                               cc,
-                                                                               kind,
-                                                                               built,
-                                                                               owners,
-                                                                               findings));
+            singlePositiveClass(rule.expression()).onPresent(cc -> checkClass(rule, cc, kind, built, owners, findings));
         }
 
         return List.copyOf(findings);
@@ -89,8 +80,7 @@ final class ShadowedClassChecks {
 
                     chars.append(chars.isEmpty()
                                  ? ""
-                                 : " ")
-                         .append(show(c));
+                                 : " ").append(show(c));
                 }
             }
         }
@@ -112,35 +102,30 @@ final class ShadowedClassChecks {
                                      "lexer rule '" + rule.name()
                                     + "' lists characters it never produces: " + detail
                                     + ". A rule that should accept them must name that token as well")
-                            .atLine(cc.span()
-                                      .start()
-                                      .line()));
+                            .atLine(cc.span().start().line()));
     }
 
     /** The kind the lexer emits for the one-character input {@code c}. */
     private static int winnerFor(int c, DfaBuilder.Built built) {
-        int state = built.dfa()
-                         .transition(Dfa.START_STATE, c);
+        int state = built.dfa().transition(Dfa.START_STATE, c);
 
         if (state == Dfa.NO_TRANSITION) {
             return Dfa.NO_ACCEPT;
         }
 
-        int accepted = built.dfa()
-                            .acceptKind(state);
-        var resolution = built.kinds()
-                              .keywordResolutions()
-                              .get(accepted);
+        int accepted = built.dfa().acceptKind(state);
+        var resolution = built.kinds().keywordResolutions().get(accepted);
 
         return resolution == null
                ? accepted
                : resolution.textToKind()
-                           .getOrDefault(String.valueOf((char) c), accepted);
+                           .getOrDefault(String.valueOf((char) c),
+                                         accepted);
     }
 
     private static Option<Expression.CharClass> singlePositiveClass(Expression expr) {
         return switch (expr) {
-            case Expression.CharClass cc when !cc.negated() -> Option.some(cc);
+            case Expression.CharClass cc when!cc.negated() -> Option.some(cc);
             case Expression.TokenBoundary tb -> singlePositiveClass(tb.expression());
             case Expression.Group grp -> singlePositiveClass(grp.expression());
             case Expression.Ignore ig -> singlePositiveClass(ig.expression());
@@ -155,16 +140,17 @@ final class ShadowedClassChecks {
         for (int kind = 0; kind < names.length; kind++) {
             owners.put(kind, "token kind " + names[kind]);
         }
+
         kinds.inlineLiteralToKind()
-             .forEach((key, kind) -> owners.put(kind, "literal '" + DfaBuilder.inlineLiteralText(key) + "'"));
-        kinds.ruleNameToKind()
-             .forEach((name, kind) -> owners.put(kind, "rule '" + name + "'"));
+             .forEach((key, kind) -> owners.put(kind,
+                                                "literal '" + DfaBuilder.inlineLiteralText(key) + "'"));
+        kinds.ruleNameToKind().forEach((name, kind) -> owners.put(kind, "rule '" + name + "'"));
 
         return owners;
     }
 
     private static String show(int c) {
-        return c > ' ' && c < 127
+        return c >' ' && c < 127
                ? "'" + (char) c + "'"
                : String.format("'\\x%02x'", c);
     }

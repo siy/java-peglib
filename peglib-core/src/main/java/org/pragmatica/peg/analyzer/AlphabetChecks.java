@@ -28,12 +28,8 @@ final class AlphabetChecks {
     static List<Finding> check(Grammar grammar) {
         var findings = new ArrayList<Finding>();
 
-        grammar.rules()
-               .forEach(rule -> visit(rule.name(),
-                                      rule.expression(),
-                                      findings));
-        grammar.whitespace()
-               .onPresent(ws -> visit("%whitespace", ws, findings));
+        grammar.rules().forEach(rule -> visit(rule.name(), rule.expression(), findings));
+        grammar.whitespace().onPresent(ws -> visit("%whitespace", ws, findings));
 
         return List.copyOf(findings);
     }
@@ -42,10 +38,8 @@ final class AlphabetChecks {
         switch (expr) {
             case Expression.Literal lit -> checkLiteral(ruleName, lit, findings);
             case Expression.CharClass cc -> checkClass(ruleName, cc, findings);
-            case Expression.Sequence seq -> seq.elements()
-                                               .forEach(e -> visit(ruleName, e, findings));
-            case Expression.Choice choice -> choice.alternatives()
-                                                   .forEach(e -> visit(ruleName, e, findings));
+            case Expression.Sequence seq -> seq.elements().forEach(e -> visit(ruleName, e, findings));
+            case Expression.Choice choice -> choice.alternatives().forEach(e -> visit(ruleName, e, findings));
             case Expression.ZeroOrMore zom -> visit(ruleName, zom.expression(), findings);
             case Expression.OneOrMore oom -> visit(ruleName, oom.expression(), findings);
             case Expression.Optional opt -> visit(ruleName, opt.expression(), findings);
@@ -72,10 +66,9 @@ final class AlphabetChecks {
                                    ruleName,
                                    "literal '" + lit.text()
                                   + "' in rule '" + ruleName
-                                  + "' cannot be lexed: " + DfaBuilder.describeOutsideAlphabet(lit.text(), outside))
-                            .atLine(lit.span()
-                                       .start()
-                                       .line()));
+                                  + "' cannot be lexed: " + DfaBuilder.describeOutsideAlphabet(lit.text(),
+                                                                                               outside))
+                            .atLine(lit.span().start().line()));
     }
 
     private static void checkClass(String ruleName, Expression.CharClass cc, List<Finding> findings) {
@@ -85,20 +78,19 @@ final class AlphabetChecks {
 
         var effect = cc.negated()
                      ? "still matches the characters above U+00FF it lists: a negated class accepts every character"
-                       + " above U+00FF"
+                      + " above U+00FF"
                      : "never matches the characters above U+00FF it lists: the lexer drops them";
 
         findings.add(Finding.warning("grammar.char-class-outside-alphabet",
                                      ruleName,
-                                     "character class in rule '" + ruleName + "' " + effect)
-                            .atLine(cc.span()
-                                      .start()
-                                      .line()));
+                                     "character class in rule '" + ruleName + "' " + effect).atLine(cc.span()
+                                                                                                      .start()
+                                                                                                      .line()));
     }
 
     private static boolean listsCharAboveAlphabet(Expression.CharClass cc) {
         for (var range : ParserGenerator.charClassRanges(cc.pattern(), cc.caseInsensitive())) {
-            if (range[1] >= Dfa.ALPHABET_SIZE) {
+            if (range[1]>= Dfa.ALPHABET_SIZE) {
                 return true;
             }
         }

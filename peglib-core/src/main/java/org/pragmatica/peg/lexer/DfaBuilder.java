@@ -305,7 +305,6 @@ public final class DfaBuilder {
 
             combinedLiterals.addAll(inlineLiterals);
             combinedLiterals.addAll(aliasLiterals);
-
             for (var lit : combinedLiterals) {
                 int outside = firstOutsideAlphabet(lit.text);
 
@@ -1270,7 +1269,8 @@ public final class DfaBuilder {
                      ? CI_KEY_SUFFIX
                      : CS_KEY_SUFFIX;
 
-        return key.substring(0, key.length() - suffix.length());
+        return key.substring(0,
+                             key.length() - suffix.length());
     }
 
     /**
@@ -2133,8 +2133,8 @@ public final class DfaBuilder {
 
     public static String describeOutsideAlphabet(String text, int index) {
         return String.format("character U+%04X at offset %d is above U+00FF; the lexer matches those characters"
-                             + " only all together (as '.' or a negated class does), never one by one. Spell the"
-                             + " token in characters up to U+00FF",
+                            + " only all together (as '.' or a negated class does), never one by one. Spell the"
+                            + " token in characters up to U+00FF",
                              text.codePointAt(index),
                              index);
     }
