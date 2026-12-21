@@ -109,6 +109,8 @@ peglib-core/src/main/java/org/pragmatica/peg/
 │   │                                grammar.unreachable-kind and
 │   │                                grammar.token-boundary-ignored added 0.7.3
 │   ├── CharLevelChecks.java         char-level constructs a token-level rule cannot honour (0.7.4)
+│   ├── AlphabetChecks.java          literals / class members above U+00FF (#55); needs no DFA
+│   ├── ShadowedClassChecks.java     one-char class whose chars other tokens take (#56)
 │   ├── AnalyzerMain.java            CLI entry point
 │   ├── AnalyzerReport.java, Finding.java
 │   ├── LeftRecursionDetector.java   rejects at fromGrammar with witness
@@ -469,7 +471,7 @@ Async-profiler at `/opt/homebrew/lib/libasyncProfiler.dylib`. Use via JMH `-prof
 
 ## Tests
 
-**771 tests across 5 modules**, 0 failures, 0 skips (unreleased, #51 fixed; 747 with 1 skip at 0.7.5, 738 at 0.7.4, 698 at 0.7.3, 635 at 0.7.2, 576 at 0.7.1). The
+**788 tests across 5 modules**, 0 failures, 0 skips (unreleased: #51, #55, #56; 771 after #51; 747 with 1 skip at 0.7.5, 738 at 0.7.4, 698 at 0.7.3, 635 at 0.7.2, 576 at 0.7.1). The
 count dropped from 1445 in 0.6.3 because the 0.5.x interpreter and its parity suites were
 deleted, not because coverage was lost.
 
@@ -540,7 +542,8 @@ dated claim, not a live measurement.
 
 - **Contextual keywords in tokens-first PEG: MUST have explicit Identifier-fallback.** Java's `var`/`yield`/`record`/`sealed`/`permits`/`when`/`module`/`open`/etc. appear as inline literals in grammar rules but must accept Identifier-shaped tokens at codegen. This is a known design risk noted in CLAUDE.md but easy to forget. (from 0.6.0 ship: this gap caused ~13K diagnostics on FactoryClassGenerator until `buildIdentifierFallbacks` + `emitIdentifierFallback` were wired.)
 
-- **DFA alphabet is 0..255 + per-state non-ASCII transition slot.** Don't try to extend alphabet to full Unicode — too expensive. For `.` (Any) and negated `CharClass`, emit a separate non-ASCII edge; the driver checks it when `ch >= 256`. (from 0.6.0 ship: line/block comments and strings broke on em-dash until the non-ASCII slot landed.)
+- **DFA alphabet is 0..255 + per-state non-ASCII transition slot.** A literal above U+00FF cannot be
+  matched exactly through the slot (every such char shares it), so it is refused, not compiled (#55). Don't try to extend alphabet to full Unicode — too expensive. For `.` (Any) and negated `CharClass`, emit a separate non-ASCII edge; the driver checks it when `ch >= 256`. (from 0.6.0 ship: line/block comments and strings broke on em-dash until the non-ASCII slot landed.)
 
 - **Generated parsers depend ONLY on peglib-runtime + pragmatica-lite:core.** Verify against this
   explicit allow-list — generated `GLexer`/`GParser`/`GVisitor` source may import *only*:

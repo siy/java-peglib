@@ -22,8 +22,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back-references is always re-parsed whole, because their state is not in the token stream. On
   `java25.peg` the partial path is taken as often as before: 1,074 of 1,200 seeded edits over
   `FactoryClassGenerator`, both before and after the fix.
+- **A literal containing a character above U+00FF is refused instead of crashing** (issue #55).
+  `S <- '≤'` threw `ArrayIndexOutOfBoundsException` from `PegParser.fromGrammar` and from the analyzer.
+  The lexer's alphabet is 0..255 plus one transition shared by every character above it, so such a
+  literal cannot be matched exactly: `'≤'` and `'≥'` would be the same token. An inline literal now
+  fails `fromGrammar` with a message naming the character. A lexer rule containing one is skipped like
+  any other rule the DFA cannot compile, so it fails only where it is referenced.
 
 ### Added
+
+- Analyzer checks `grammar.literal-outside-alphabet` (error) and `grammar.char-class-outside-alphabet`
+  (warning) for issue #55. A positive class silently drops members above U+00FF (`[≤]` never matches `≤`),
+  and a negated class still accepts them (`[^≤]` matches `≤`). Both behaviours are unchanged; the warning says
+  so.
+- Analyzer check `grammar.char-class-shadowed` (warning, issue #56). It flags a one-character lexer rule
+  whose positive class lists characters that another token takes. `Punct <- [.,;]` never produces `.` once a
+  parser rule spells `'.'`, so prose stops at the first full stop, while `grammar.unreachable-kind` stays
+  silent because `Punct` still wins for `,` and `;`. The verdict is read from the DFA. Negated catch-all
+  classes are not reported.
 
 - `CstArray.priorReachAt(node)`, `CstArrayBuilder.beginNode(kind, first, parent, priorReach)`,
   `setPriorReach` and `memoTryReplay(kind, pos, parent, priorReach)`, and a `spliceSubtree` overload that keeps prior reach true across a splice. The value
